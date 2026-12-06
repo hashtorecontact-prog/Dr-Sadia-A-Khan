@@ -9,7 +9,7 @@
 
 // Site Settings
 define('SITE_NAME', 'Professor Dr. Sadia Armin Khan');
-define('SITE_URL', 'https://yourdomain.com'); // Update with your actual domain (no trailing slash)
+define('SITE_URL', 'https://profdrsadia.com'); // Production domain (no trailing slash)
 
 // Doctor Profile (Verified)
 define('DOCTOR_NAME_EN', 'Professor Dr. Sadia Armin Khan');
@@ -31,7 +31,7 @@ define('SCHEDULE_BN', 'শনিবার থেকে বৃহস্পতি�
 // Contact & WhatsApp Configuration
 define('CLINIC_PHONE', '+880 1779-224452');
 define('WHATSAPP_NUMBER', '8801779224452'); // International format without +, spaces, or hyphens
-define('NOTIFICATION_EMAIL', 'appointments@yourdomain.com'); // Email to receive appointment requests
+define('NOTIFICATION_EMAIL', 'appointments@profdrsadia.com'); // Email to receive appointment requests
 
 // Social Media URLs (Leave empty '' to hide a platform; add valid URLs to display)
 define('SOCIAL_FACEBOOK', 'https://www.facebook.com/sadiaarmindr/');

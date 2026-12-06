@@ -1,7 +1,13 @@
 <?php
 require_once __DIR__ . '/functions.php';
-$pageTitle = $pageTitle ?? 'Professor Dr. Sadia Armin Khan | Department of Surgery';
-$pageDesc  = $pageDesc  ?? 'Official website of Professor Dr. Sadia Armin Khan â€” Professor (CC), Department of Surgery, Holy Family Red Crescent Medical College Hospital.';
+$pageTitle = $pageTitle ?? 'Best Female Surgeon in Dhaka | Prof. Dr. Sadia Armin Khan';
+$pageDesc  = $pageDesc  ?? 'Official website of Professor Dr. Sadia Armin Khan â€” Senior Female Surgeon in Dhaka, Department of Surgery, Holy Family Red Crescent Medical College Hospital.';
+$currentScript = basename($_SERVER['PHP_SELF'] ?? 'index.php');
+$canonicalPath = $currentScript === 'index.php' ? '/' : '/' . $currentScript;
+if ($currentScript === 'blog-details.php' && !empty($_GET['slug'])) {
+  $canonicalPath = '/blog-details.php?slug=' . urlencode($_GET['slug']);
+}
+$canonicalUrl = rtrim(SITE_URL, '/') . $canonicalPath;
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -10,9 +16,17 @@ $pageDesc  = $pageDesc  ?? 'Official website of Professor Dr. Sadia Armin Khan â
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><?php echo htmlspecialchars($pageTitle); ?></title>
   <meta name="description" content="<?php echo htmlspecialchars($pageDesc); ?>">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="<?php echo htmlspecialchars($canonicalUrl); ?>">
   <meta property="og:title" content="<?php echo htmlspecialchars($pageTitle); ?>">
   <meta property="og:description" content="<?php echo htmlspecialchars($pageDesc); ?>">
-  <meta property="og:type" content="website">
+  <meta property="og:url" content="<?php echo htmlspecialchars($canonicalUrl); ?>">
+  <meta property="og:site_name" content="Prof. Dr. Sadia Armin Khan">
+  <meta property="og:type" content="<?php echo $currentScript === 'blog-details.php' ? 'article' : 'website'; ?>">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="<?php echo htmlspecialchars($pageTitle); ?>">
+  <meta name="twitter:description" content="<?php echo htmlspecialchars($pageDesc); ?>">
+  <link rel="icon" type="image/svg+xml" href="assets/svg/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
@@ -20,14 +34,35 @@ $pageDesc  = $pageDesc  ?? 'Official website of Professor Dr. Sadia Armin Khan â
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "Physician",
-    "name": "Professor Dr. Sadia Armin Khan",
-    "medicalSpecialty": ["Surgery", "Breast Surgery", "Colorectal Surgery", "Laparoscopic Surgery"],
-    "affiliation": {
-      "@type": "Hospital",
-      "name": "Holy Family Red Crescent Medical College Hospital"
-    },
-    "url": "<?php echo SITE_URL; ?>"
+    "@graph": [
+      {
+        "@type": ["Physician", "Person"],
+        "@id": "<?php echo htmlspecialchars(SITE_URL); ?>/#physician",
+        "name": "Professor Dr. Sadia Armin Khan",
+        "jobTitle": "Professor (CC), Department of Surgery",
+        "telephone": "+8801779224452",
+        "medicalSpecialty": ["Surgery", "Breast Surgery", "Colorectal Surgery", "Laparoscopic Surgery"],
+        "affiliation": {
+          "@type": "Hospital",
+          "name": "Holy Family Red Crescent Medical College Hospital"
+        },
+        "url": "<?php echo htmlspecialchars(SITE_URL); ?>",
+        "sameAs": ["https://www.facebook.com/sadiaarmindr/"]
+      },
+      {
+        "@type": ["MedicalClinic", "MedicalBusiness"],
+        "@id": "<?php echo htmlspecialchars(SITE_URL); ?>/#clinic",
+        "name": "Popular Diagnostic Centre Ltd. â€” Prof. Dr. Sadia Armin Khan Chamber",
+        "telephone": "+8801779224452",
+        "address": {
+          "@type": "PostalAddress",
+          "streetAddress": "Building-1, Room No-503, House-16, Road-2, Dhanmondi",
+          "addressLocality": "Dhaka",
+          "postalCode": "1205",
+          "addressCountry": "BD"
+        }
+      }
+    ]
   }
   </script>
 </head>

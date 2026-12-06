@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://yourdomain.com/index.php</loc></url>
-  <url><loc>https://yourdomain.com/about.php</loc></url>
-  <url><loc>https://yourdomain.com/services.php</loc></url>
-  <url><loc>https://yourdomain.com/blogs.php</loc></url>
-  <url><loc>https://yourdomain.com/journals.php</loc></url>
-  <url><loc>https://yourdomain.com/gallery.php</loc></url>
-  <url><loc>https://yourdomain.com/contact.php</loc></url>
-  <url><loc>https://yourdomain.com/privacy-policy.php</loc></url>
+  <url><loc>https://profdrsadia.com/index.php</loc><lastmod>2026-12-06</lastmod><priority>1.0</priority></url>
+  <url><loc>https://profdrsadia.com/about.php</loc><lastmod>2026-12-06</lastmod><priority>0.9</priority></url>
+  <url><loc>https://profdrsadia.com/services.php</loc><lastmod>2026-12-06</lastmod><priority>0.9</priority></url>
+  <url><loc>https://profdrsadia.com/blogs.php</loc><lastmod>2026-12-06</lastmod><priority>0.8</priority></url>
+  <url><loc>https://profdrsadia.com/blog-details.php?slug=breast-lump-causes-and-treatment</loc><lastmod>2026-10-12</lastmod><priority>0.8</priority></url>
+  <url><loc>https://profdrsadia.com/blog-details.php?slug=breast-cancer-diagnosis-tests</loc><lastmod>2026-10-12</lastmod><priority>0.8</priority></url>
+  <url><loc>https://profdrsadia.com/blog-details.php?slug=breast-infection-and-abscess</loc><lastmod>2026-10-12</lastmod><priority>0.8</priority></url>
+  <url><loc>https://profdrsadia.com/blog-details.php?slug=piles-symptoms-and-treatment</loc><lastmod>2026-10-12</lastmod><priority>0.8</priority></url>
+  <url><loc>https://profdrsadia.com/blog-details.php?slug=gallbladder-stone-symptoms-and-treatment</loc><lastmod>2026-10-12</lastmod><priority>0.8</priority></url>
+  <url><loc>https://profdrsadia.com/journals.php</loc><lastmod>2026-12-06</lastmod><priority>0.7</priority></url>
+  <url><loc>https://profdrsadia.com/gallery.php</loc><lastmod>2026-12-06</lastmod><priority>0.7</priority></url>
+  <url><loc>https://profdrsadia.com/contact.php</loc><lastmod>2026-12-06</lastmod><priority>0.9</priority></url>
+  <url><loc>https://profdrsadia.com/privacy-policy.php</loc><lastmod>2026-12-06</lastmod><priority>0.4</priority></url>
 </urlset>

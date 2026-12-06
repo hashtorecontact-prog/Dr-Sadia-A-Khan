@@ -31,6 +31,15 @@ import {
   ExternalLink
 } from 'lucide-react';
 import ChamberMap from './components/ChamberMap';
+import ServiceDetailPage from './components/ServiceDetailPage';
+import {
+  BLOG_EEAT_META,
+  RouteView,
+  SITE_URL,
+  STATIC_ROUTES_META,
+  buildJsonLdForRoute,
+  resolveRouteFromPathname
+} from './seo/seoData';
 import breastCareSvg from '../public_html/assets/svg/breast-care.svg';
 import breastEvalSvg from '../public_html/assets/svg/breast-eval.svg';
 import breastAbscessSvg from '../public_html/assets/svg/breast-abscess.svg';
@@ -39,7 +48,7 @@ import colorectalCareSvg from '../public_html/assets/svg/colorectal-care.svg';
 import laparoscopicSurgerySvg from '../public_html/assets/svg/laparoscopic-surgery.svg';
 import consultationSvg from '../public_html/assets/svg/consultation.svg';
 
-type View = 'home' | 'about' | 'services' | 'blogs' | 'journals' | 'gallery' | 'contact';
+type View = RouteView;
 type Lang = 'en' | 'bn';
 
 const T = {
@@ -380,6 +389,8 @@ function SafeMediaImage({
     <img
       src={src}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}
@@ -717,9 +728,27 @@ const ABOUT_FAQS: FaqItem[] = [
   }
 ];
 
+function getInitialRouteState(): { view: View; blogId: number | null } {
+  if (typeof window === 'undefined') return { view: 'home', blogId: null };
+  const resolved = resolveRouteFromPathname(window.location.pathname);
+  if (resolved.view === 'blogs' && !resolved.blogSlug) {
+    const querySlug = new URLSearchParams(window.location.search).get('slug');
+    if (querySlug) {
+      const match = BLOG_ARTICLES.find((b) => b.slug === querySlug);
+      if (match) return { view: 'blogs', blogId: match.id };
+    }
+  }
+  if (resolved.blogSlug) {
+    const match = BLOG_ARTICLES.find((b) => b.slug === resolved.blogSlug);
+    return { view: 'blogs', blogId: match ? match.id : null };
+  }
+  return { view: resolved.view, blogId: null };
+}
+
 export default function App() {
+  const initialRoute = getInitialRouteState();
   const [lang, setLang] = useState<Lang>('en');
-  const [view, setView] = useState<View>('home');
+  const [view, setView] = useState<View>(initialRoute.view);
   const [isOpen, setIsOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -729,7 +758,7 @@ export default function App() {
   const [isServiceSliderPaused, setIsServiceSliderPaused] = useState(false);
   const [blogFilter, setBlogFilter] = useState<'all' | BlogArticle['category']>('all');
   const [blogSearch, setBlogSearch] = useState('');
-  const [selectedBlogId, setSelectedBlogId] = useState<number | null>(null);
+  const [selectedBlogId, setSelectedBlogId] = useState<number | null>(initialRoute.blogId);
   const [lightboxImg, setLightboxImg] = useState<{ src: string; title: string } | null>(null);
   const [formStatus, setFormStatus] = useState<{ type: 'success' | 'error'; msg: string; waUrl?: string } | null>(null);
   const [formData, setFormData] = useState({ name: '', phone: '', dept: 'Breast Surgery', time: '6:00 PM – 9:00 PM', date: '', message: '', consent: false });
@@ -743,6 +772,17 @@ export default function App() {
     const onQuotaExceeded = () => setGmpQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const next = getInitialRouteState();
+      setView(next.view);
+      setSelectedBlogId(next.blogId);
+      setIsOpen(false);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   useEffect(() => {
@@ -776,9 +816,22 @@ export default function App() {
     if (prefillDept) {
       setFormData((prev) => ({ ...prev, dept: prefillDept }));
     }
-    setSelectedBlogId(v === 'blogs' ? blogId : null);
+    const nextBlogId = v === 'blogs' ? blogId : null;
+    setSelectedBlogId(nextBlogId);
     setView(v);
     setIsOpen(false);
+
+    if (typeof window !== 'undefined') {
+      let targetPath = v === 'home' ? '/' : v === 'not-found' ? window.location.pathname : `/${v}`;
+      if (v === 'blogs' && nextBlogId !== null) {
+        const blogObj = BLOG_ARTICLES.find((b) => b.id === nextBlogId);
+        if (blogObj) targetPath = `/blogs/${blogObj.slug}`;
+      }
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ view: v, blogId: nextBlogId }, '', targetPath);
+      }
+    }
+
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -842,6 +895,87 @@ export default function App() {
   });
   const activeBlog = selectedBlogId !== null ? BLOG_ARTICLES.find((b) => b.id === selectedBlogId) ?? null : null;
 
+  useEffect(() => {
+    let meta =
+      view === 'not-found'
+        ? {
+            path: '/404',
+            title: 'Page Not Found | Prof. Dr. Sadia Armin Khan',
+            description: 'The requested page could not be found on profdrsadia.com.',
+            ogType: 'website' as const,
+            robots: 'noindex, follow',
+            breadcrumbs: [{ name: 'Home', path: '/' }]
+          }
+        : STATIC_ROUTES_META[view];
+
+    if (view === 'blogs' && activeBlog) {
+      const eeat = BLOG_EEAT_META[activeBlog.id];
+      meta = {
+        path: `/blogs/${activeBlog.slug}`,
+        title: eeat ? eeat.seoTitle : `${activeBlog.titleEn} | Prof. Dr. Sadia Armin Khan`,
+        description: eeat ? eeat.seoDescription : activeBlog.introEn,
+        ogType: 'article',
+        breadcrumbs: [
+          { name: 'Home', path: '/' },
+          { name: 'Health Blogs', path: '/blogs' },
+          { name: activeBlog.titleEn, path: `/blogs/${activeBlog.slug}` }
+        ]
+      };
+    }
+
+    const canonicalUrl = meta.path === '/' ? `${SITE_URL}/` : `${SITE_URL}${meta.path}`;
+    document.title = meta.title;
+
+    const upsertMeta = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.head.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    upsertMeta('name', 'description', meta.description);
+    upsertMeta('name', 'robots', meta.robots || 'index, follow, max-image-preview:large');
+    upsertMeta('property', 'og:type', meta.ogType || 'website');
+    upsertMeta('property', 'og:title', meta.title);
+    upsertMeta('property', 'og:description', meta.description);
+    upsertMeta('property', 'og:url', canonicalUrl);
+    upsertMeta('name', 'twitter:title', meta.title);
+    upsertMeta('name', 'twitter:description', meta.description);
+
+    let canonicalEl = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalEl);
+    }
+    canonicalEl.setAttribute('href', canonicalUrl);
+
+    let ldEl = document.getElementById('ld-json-seo') as HTMLScriptElement | null;
+    if (!ldEl) {
+      ldEl = document.createElement('script');
+      ldEl.id = 'ld-json-seo';
+      ldEl.type = 'application/ld+json';
+      document.head.appendChild(ldEl);
+    }
+    ldEl.textContent = JSON.stringify(
+      buildJsonLdForRoute({
+        meta,
+        view,
+        blogArticle: activeBlog,
+        aboutFaqs: view === 'about' ? ABOUT_FAQS : undefined
+      })
+    );
+  }, [view, activeBlog]);
+
+  const isServiceSectionActive =
+    view === 'services' ||
+    view === 'breast-surgery' ||
+    view === 'piles-treatment' ||
+    view === 'laparoscopic-surgery';
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#172B35] flex flex-col selection:bg-[#E7F5F6] selection:text-[#008C9E]">
       {gmpQuotaExceeded && (
@@ -863,29 +997,44 @@ export default function App() {
       {/* Sticky Surgical Navigation Bar */}
       <header className={`fixed w-full z-50 transition-all duration-300 ${isScrolled || view !== 'home' ? 'bg-white/95 backdrop-blur-md shadow-sm border-b border-[#DCE7EA] py-3' : 'bg-white/80 backdrop-blur-sm border-b border-[#DCE7EA]/60 py-3.5'}`}>
         <div className="max-w-7xl mx-auto px-4 md:px-8 flex justify-between items-center gap-4">
-          <button onClick={() => navigate('home')} className="flex items-center gap-2.5 text-left group shrink-0" aria-label={t.doctorName}>
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('home');
+            }}
+            className="flex items-center gap-2.5 text-left group shrink-0"
+            aria-label={t.doctorName}
+          >
             <div className="w-10 h-10 rounded-xl bg-[#E7F5F6] border border-[#DCE7EA] flex items-center justify-center text-[#008C9E] group-hover:bg-[#008C9E] group-hover:text-white transition-colors">
               <Stethoscope size={21} />
             </div>
-          </button>
+          </a>
 
-          <nav className="hidden lg:flex items-center gap-6">
-            {(['home', 'about', 'services', 'blogs', 'journals', 'gallery', 'contact'] as const).map((item) => (
-              <button
-                key={item}
-                onClick={() => navigate(item)}
-                className={`relative py-1.5 text-sm font-semibold whitespace-nowrap transition-colors ${view === item ? 'text-[#008C9E]' : 'text-[#64748B] hover:text-[#172B35]'}`}
-              >
-                {t.nav[item]}
-                {view === item && (
-                  <motion.div
-                    layoutId="nav-underline"
-                    className="absolute left-0 right-0 bottom-0 h-0.5 bg-[#008C9E] rounded-full"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                  />
-                )}
-              </button>
-            ))}
+          <nav className="hidden lg:flex items-center gap-6" aria-label="Main Navigation">
+            {(['home', 'about', 'services', 'blogs', 'journals', 'gallery', 'contact'] as const).map((item) => {
+              const active = item === 'services' ? isServiceSectionActive : view === item;
+              return (
+                <a
+                  key={item}
+                  href={item === 'home' ? '/' : `/${item}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate(item);
+                  }}
+                  className={`relative py-1.5 text-sm font-semibold whitespace-nowrap transition-colors ${active ? 'text-[#008C9E]' : 'text-[#64748B] hover:text-[#172B35]'}`}
+                >
+                  {t.nav[item]}
+                  {active && (
+                    <motion.div
+                      layoutId="nav-underline"
+                      className="absolute left-0 right-0 bottom-0 h-0.5 bg-[#008C9E] rounded-full"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    />
+                  )}
+                </a>
+              );
+            })}
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
@@ -908,13 +1057,17 @@ export default function App() {
               </button>
             </div>
 
-            <button
-              onClick={() => navigate('contact')}
+            <a
+              href="/contact"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('contact');
+              }}
               className="hidden sm:inline-flex items-center gap-1.5 bg-[#008C9E] hover:bg-[#087F8C] text-white px-4 py-2 rounded-xl shadow-sm shadow-[#008C9E]/20 font-semibold text-sm whitespace-nowrap"
             >
               <Calendar size={15} />
               <span>{t.nav.appointment}</span>
-            </button>
+            </a>
 
             <button className="lg:hidden p-2 text-[#172B35] hover:bg-[#E7F5F6] rounded-xl border border-[#DCE7EA]" onClick={() => setIsOpen(!isOpen)} aria-label="Menu">
               {isOpen ? <X size={20} /> : <Menu size={20} />}
@@ -931,15 +1084,22 @@ export default function App() {
               className="lg:hidden bg-white border-t border-[#DCE7EA] overflow-hidden shadow-lg"
             >
               <div className="px-6 py-4 space-y-2">
-                {(['home', 'about', 'services', 'blogs', 'journals', 'gallery', 'contact'] as const).map((item) => (
-                  <button
-                    key={item}
-                    onClick={() => navigate(item)}
-                    className={`block w-full text-left py-2.5 px-3 rounded-xl font-semibold text-sm ${view === item ? 'bg-[#E7F5F6] text-[#008C9E]' : 'text-[#172B35]'}`}
-                  >
-                    {t.nav[item]}
-                  </button>
-                ))}
+                {(['home', 'about', 'services', 'blogs', 'journals', 'gallery', 'contact'] as const).map((item) => {
+                  const active = item === 'services' ? isServiceSectionActive : view === item;
+                  return (
+                    <a
+                      key={item}
+                      href={item === 'home' ? '/' : `/${item}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(item);
+                      }}
+                      className={`block w-full text-left py-2.5 px-3 rounded-xl font-semibold text-sm ${active ? 'bg-[#E7F5F6] text-[#008C9E]' : 'text-[#172B35]'}`}
+                    >
+                      {t.nav[item]}
+                    </a>
+                  );
+                })}
               </div>
             </motion.div>
           )}
@@ -1054,7 +1214,10 @@ export default function App() {
                         <div className="w-56 h-64 rounded-3xl overflow-hidden border-4 border-white shadow-xl bg-white">
                           <img
                             src="https://lh3.googleusercontent.com/d/1xAxp0z7c53MA6c2J6f4dGWEizdVMY9aw"
-                            alt={t.doctorName}
+                            alt="Professor Dr. Sadia Armin Khan — Senior Female Surgeon in Dhaka, Bangladesh"
+                            width={224}
+                            height={256}
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
@@ -1063,7 +1226,9 @@ export default function App() {
 
                       <p className="text-base sm:text-xl text-[#008C9E] font-bold mb-1.5">{t.designation}</p>
                       <p className="num-font text-xs sm:text-sm font-semibold text-[#087F8C] mb-1.5">{t.qualifications}</p>
-                      <p className="text-sm sm:text-base text-[#475569] mb-5">{t.hospital}</p>
+                      <p className="text-sm sm:text-base text-[#475569] mb-5">
+                        {t.hospital} · {lang === 'en' ? 'Dhaka, Bangladesh' : 'ঢাকা, বাংলাদেশ'}
+                      </p>
 
                       {/* Glassmorphic transparent text box tile solely for paragraph text */}
                       <div className="bg-white/65 backdrop-blur-md border border-white/85 rounded-2xl px-5 py-4 mb-7 max-w-xl mx-auto lg:mx-0 shadow-[0_10px_30px_-12px_rgba(8,127,140,0.16)]">
@@ -1073,20 +1238,28 @@ export default function App() {
                       </div>
 
                       <div className="flex flex-wrap lg:flex-nowrap justify-center lg:justify-start gap-2.5">
-                        <button
-                          onClick={() => navigate('contact')}
+                        <a
+                          href="/contact"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigate('contact');
+                          }}
                           className="btn-compact inline-flex items-center gap-2 bg-[#008C9E] hover:bg-[#087F8C] text-white px-5 lg:px-5 py-3 rounded-xl shadow-lg shadow-[#008C9E]/20 font-bold text-sm whitespace-nowrap hover:-translate-y-0.5"
                         >
                           <Calendar size={16} />
                           <span>{t.ctaAppointment}</span>
-                        </button>
-                        <button
-                          onClick={() => navigate('services')}
+                        </a>
+                        <a
+                          href="/services"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigate('services');
+                          }}
                           className="btn-compact inline-flex items-center gap-2 bg-white/95 border border-[#DCE7EA] text-[#172B35] hover:border-[#008C9E] hover:text-[#008C9E] px-5 lg:px-5 py-3 rounded-xl font-bold text-sm whitespace-nowrap shadow-xs hover:-translate-y-0.5"
                         >
                           <Microscope size={16} className="text-[#008C9E]" />
                           <span>{t.ctaServices}</span>
-                        </button>
+                        </a>
                       </div>
                     </motion.div>
 
@@ -1101,7 +1274,11 @@ export default function App() {
                         <div className="rounded-[36px] overflow-hidden border-[8px] border-white shadow-2xl bg-white">
                           <img
                             src="https://lh3.googleusercontent.com/d/1xAxp0z7c53MA6c2J6f4dGWEizdVMY9aw"
-                            alt={t.doctorName}
+                            alt="Professor Dr. Sadia Armin Khan — Senior Female Surgeon in Dhaka, Bangladesh"
+                            width={384}
+                            height={430}
+                            fetchPriority="high"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-[430px] object-cover hover:scale-[1.02] transition-transform duration-500"
                           />
@@ -1245,20 +1422,41 @@ export default function App() {
                             </div>
 
                             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                              <button
-                                onClick={() => navigate('contact', selectedSpec.deptValue)}
-                                className="inline-flex items-center gap-2 bg-[#008C9E] hover:bg-[#087F8C] text-white px-6 py-3 rounded-xl font-bold text-sm"
-                              >
-                                <Calendar size={16} />
-                                <span>{lang === 'en' ? 'Book Consultation for This' : 'এই বিষয়ে পরামর্শ নিন'}</span>
-                              </button>
-                              <button
-                                onClick={() => navigate('services')}
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <a
+                                  href="/contact"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    navigate('contact', selectedSpec.deptValue);
+                                  }}
+                                  className="inline-flex items-center gap-2 bg-[#008C9E] hover:bg-[#087F8C] text-white px-6 py-3 rounded-xl font-bold text-sm"
+                                >
+                                  <Calendar size={16} />
+                                  <span>{lang === 'en' ? 'Book Consultation for This' : 'এই বিষয়ে পরামর্শ নিন'}</span>
+                                </a>
+                                <a
+                                  href={selectedSpec.id === 'breast' ? '/breast-surgery' : selectedSpec.id === 'piles' ? '/piles-treatment' : '/laparoscopic-surgery'}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    navigate(selectedSpec.id === 'breast' ? 'breast-surgery' : selectedSpec.id === 'piles' ? 'piles-treatment' : 'laparoscopic-surgery');
+                                  }}
+                                  className="inline-flex items-center gap-1.5 border border-[#DCE7EA] hover:border-[#008C9E] text-[#087F8C] px-4 py-3 rounded-xl font-bold text-sm bg-[#F8FAFC]"
+                                >
+                                  <span>{lang === 'en' ? 'Treatment Guide' : 'বিস্তারিত গাইড'}</span>
+                                  <ChevronRight size={15} />
+                                </a>
+                              </div>
+                              <a
+                                href="/services"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  navigate('services');
+                                }}
                                 className="text-sm font-bold text-[#008C9E] hover:underline inline-flex items-center gap-1"
                               >
                                 <span>{lang === 'en' ? 'View All 6 Services' : 'সকল 6টি সেবা দেখুন'}</span>
                                 <ArrowRight size={15} />
-                              </button>
+                              </a>
                             </div>
                           </motion.div>
                         </AnimatePresence>
@@ -1323,7 +1521,11 @@ export default function App() {
                     <div className="lg:col-span-5 flex justify-center">
                       <img
                         src="https://lh3.googleusercontent.com/d/1ExuvmSm1cIlSFUuwk87VfLIrRdprte78"
-                        alt={t.doctorName}
+                        alt="Professor Dr. Sadia Armin Khan — Breast, Piles & Laparoscopic Surgeon in Dhaka"
+                        loading="lazy"
+                        decoding="async"
+                        width={320}
+                        height={380}
                         referrerPolicy="no-referrer"
                         className="w-72 sm:w-80 rounded-3xl shadow-xl border-4 border-white object-cover"
                       />
@@ -1332,13 +1534,17 @@ export default function App() {
                       <h2 className="text-2xl md:text-4xl font-bold mb-4 text-[#172B35]">{t.aboutTitle}</h2>
                       <p className="text-[#475569] text-base md:text-lg mb-4 leading-relaxed">{t.aboutP1}</p>
                       <p className="text-[#64748B] text-base mb-6 leading-relaxed">{t.aboutP2}</p>
-                      <button
-                        onClick={() => navigate('about')}
+                      <a
+                        href="/about"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate('about');
+                        }}
                         className="inline-flex items-center gap-2 bg-[#008C9E] hover:bg-[#087F8C] text-white px-6 py-3 rounded-xl font-bold text-sm"
                       >
                         <span>{lang === 'en' ? 'Read Full Biography' : 'সম্পূর্ণ পরিচিতি দেখুন'}</span>
                         <ChevronRight size={17} />
-                      </button>
+                      </a>
                     </div>
                   </div>
 
@@ -1369,13 +1575,17 @@ export default function App() {
                     </div>
 
                     <div className="text-center">
-                      <button
-                        onClick={() => navigate('about')}
+                      <a
+                        href="/about"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate('about');
+                        }}
                         className="inline-flex items-center gap-1.5 bg-white border border-[#008C9E] text-[#008C9E] hover:bg-[#008C9E] hover:text-white px-7 py-3 rounded-xl font-bold text-sm transition-all"
                       >
                         <span>{lang === 'en' ? 'View More' : 'আরও দেখুন'}</span>
                         <ChevronRight size={17} />
-                      </button>
+                      </a>
                     </div>
                   </div>
                 </section>
@@ -1388,13 +1598,17 @@ export default function App() {
                         <span className="text-xs font-bold text-[#008C9E] block mb-2">{lang === 'en' ? 'Patient Education' : 'স্বাস্থ্য সচেতনতা'}</span>
                         <h2 className="text-2xl md:text-3xl font-bold text-[#172B35]">{t.blogsTitle}</h2>
                       </div>
-                      <button
-                        onClick={() => navigate('blogs')}
+                      <a
+                        href="/blogs"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate('blogs');
+                        }}
                         className="inline-flex items-center gap-1.5 text-sm font-bold text-[#008C9E] hover:underline shrink-0"
                       >
                         <span>{lang === 'en' ? 'View All 5 Articles' : 'সবগুলো ব্লগ দেখুন'}</span>
                         <ArrowRight size={15} />
-                      </button>
+                      </a>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -1405,7 +1619,15 @@ export default function App() {
                         >
                           <div>
                             <div className="flex items-center justify-between gap-2 mb-4">
-                              <img src={b.icon} alt={b.category} className="w-16 h-11 p-1.5 object-contain bg-[#E7F5F6] rounded-xl" />
+                              <img
+                                src={b.icon}
+                                alt={`${b.titleEn} — ${b.category}`}
+                                loading="lazy"
+                                decoding="async"
+                                width={64}
+                                height={44}
+                                className="w-16 h-11 p-1.5 object-contain bg-[#E7F5F6] rounded-xl"
+                              />
                               <span className="num-font text-xs font-bold text-[#008C9E] bg-white px-2.5 py-1 rounded-lg border border-[#DCE7EA]">
                                 Blog {b.num}
                               </span>
@@ -1418,13 +1640,17 @@ export default function App() {
                               {lang === 'en' ? b.introEn : b.introBn}
                             </p>
                           </div>
-                          <button
-                            onClick={() => navigate('blogs', undefined, b.id)}
+                          <a
+                            href={`/blogs/${b.slug}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              navigate('blogs', undefined, b.id);
+                            }}
                             className="inline-flex items-center gap-1 text-sm font-bold text-[#008C9E] hover:underline"
                           >
                             <span>{lang === 'en' ? 'Read Full Article' : 'পুরো প্রবন্ধ পড়ুন'}</span>
                             <ChevronRight size={16} />
-                          </button>
+                          </a>
                         </div>
                       ))}
                     </div>
@@ -1515,10 +1741,32 @@ export default function App() {
 
             {view === 'about' && (
               <section className="py-14 md:py-20">
+                <div className="max-w-7xl mx-auto px-4 md:px-8 mb-6">
+                  <nav aria-label="Breadcrumb">
+                    <ol className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-[#64748B]">
+                      <li>
+                        <a href="/" onClick={(e) => { e.preventDefault(); navigate('home'); }} className="hover:text-[#008C9E] font-semibold">
+                          {lang === 'en' ? 'Home' : 'হোম'}
+                        </a>
+                      </li>
+                      <li aria-hidden="true"><ChevronRight size={14} /></li>
+                      <li aria-current="page" className="text-[#087F8C] font-bold">{t.nav.about}</li>
+                    </ol>
+                  </nav>
+                </div>
                 <div className="max-w-7xl mx-auto px-4 md:px-8 flex flex-col lg:flex-row items-center gap-12">
                   <div className="lg:w-5/12 flex justify-center">
                     <div className="w-72 sm:w-96 rounded-3xl overflow-hidden border-8 border-white shadow-xl bg-white">
-                      <img src="https://lh3.googleusercontent.com/d/1fLMl87gmJEaJC8QQ3Bdb5KAeVaeMWz5M" alt={t.doctorName} referrerPolicy="no-referrer" className="w-full object-cover" />
+                      <img
+                        src="https://lh3.googleusercontent.com/d/1fLMl87gmJEaJC8QQ3Bdb5KAeVaeMWz5M"
+                        alt="Professor Dr. Sadia Armin Khan — Verified Surgeon Profile Portrait in Dhaka"
+                        loading="lazy"
+                        decoding="async"
+                        width={384}
+                        height={460}
+                        referrerPolicy="no-referrer"
+                        className="w-full object-cover"
+                      />
                     </div>
                   </div>
                   <div className="lg:w-7/12">
@@ -1527,7 +1775,7 @@ export default function App() {
                     <p className="text-[#475569] text-base md:text-lg mb-4 leading-relaxed">{t.aboutP1}</p>
                     <p className="text-[#64748B] text-base mb-6 leading-relaxed">{t.aboutP2}</p>
                     <div className="bg-white p-6 rounded-2xl border border-[#DCE7EA] mb-6">
-                      <h3 className="font-bold text-lg mb-3 text-[#172B35]">{lang === 'en' ? 'Verified Qualifications' : 'শিক্ষাগত যোগ্যতা'}</h3>
+                      <h2 className="font-bold text-lg mb-3 text-[#172B35]">{lang === 'en' ? 'Verified Qualifications' : 'শিক্ষাগত যোগ্যতা'}</h2>
                       <ul className="num-font space-y-2.5 text-[#475569] text-sm md:text-base">
                         <li className="flex items-center gap-2.5"><CheckCircle2 size={17} className="text-[#008C9E] shrink-0" /> <span><strong>MBBS (DMC)</strong> — Dhaka Medical College</span></li>
                         <li className="flex items-center gap-2.5"><CheckCircle2 size={17} className="text-[#008C9E] shrink-0" /> <span><strong>FCPS (Surgery)</strong> — Bangladesh College of Physicians & Surgeons</span></li>
@@ -1535,9 +1783,13 @@ export default function App() {
                         <li className="flex items-center gap-2.5"><CheckCircle2 size={17} className="text-[#008C9E] shrink-0" /> <span><strong>FMAS (India)</strong> — Fellowship in Minimal Access Surgery</span></li>
                       </ul>
                     </div>
-                    <button onClick={() => navigate('contact')} className="bg-[#008C9E] text-white px-7 py-3.5 rounded-xl font-bold hover:bg-[#087F8C]">
+                    <a
+                      href="/contact"
+                      onClick={(e) => { e.preventDefault(); navigate('contact'); }}
+                      className="inline-block bg-[#008C9E] text-white px-7 py-3.5 rounded-xl font-bold hover:bg-[#087F8C]"
+                    >
                       {t.ctaAppointment}
-                    </button>
+                    </a>
                   </div>
                 </div>
 
@@ -1696,11 +1948,22 @@ export default function App() {
               return (
                 <section className="py-14 md:py-20">
                   <div className="max-w-7xl mx-auto px-4 md:px-8">
+                    <nav aria-label="Breadcrumb" className="mb-6">
+                      <ol className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-[#64748B]">
+                        <li>
+                          <a href="/" onClick={(e) => { e.preventDefault(); navigate('home'); }} className="hover:text-[#008C9E] font-semibold">
+                            {lang === 'en' ? 'Home' : 'হোম'}
+                          </a>
+                        </li>
+                        <li aria-hidden="true"><ChevronRight size={14} /></li>
+                        <li aria-current="page" className="text-[#087F8C] font-bold">{t.nav.services}</li>
+                      </ol>
+                    </nav>
                     {/* Header + Segmented Specialty Filter */}
                     <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 mb-10 border-b border-[#DCE7EA]">
                       <div className="max-w-2xl">
                         <span className="text-xs font-bold text-[#008C9E] tracking-wide block mb-2">
-                          {lang === 'en' ? 'Clinical & Surgical Capabilities' : 'ক্লিনিক্যাল ও সার্জিক্যাল সেবাসমূহ'}
+                          {lang === 'en' ? 'Clinical & Surgical Capabilities · Dhaka, Bangladesh' : 'ক্লিনিক্যাল ও সার্জিক্যাল সেবাসমূহ · ঢাকা, বাংলাদেশ'}
                         </span>
                         <h1 className="text-2xl md:text-4xl font-extrabold text-[#172B35] mb-3" style={{ textWrap: 'balance' }}>
                           {t.servicesTitle}
@@ -1942,15 +2205,67 @@ export default function App() {
                                 <span>{t.ctaAppointment}</span>
                                 <ChevronRight size={16} />
                               </button>
-                              <span className="text-xs font-semibold text-[#64748B]">
-                                {isSelected
-                                  ? lang === 'en' ? 'Selected' : 'নির্বাচিত'
-                                  : lang === 'en' ? 'Inspect' : 'বিস্তারিত'}
-                              </span>
+                              {(s.id === 'breast-surgery' || s.id === 'piles' || s.id === 'laparoscopic') ? (
+                                <a
+                                  href={s.id === 'breast-surgery' ? '/breast-surgery' : s.id === 'piles' ? '/piles-treatment' : '/laparoscopic-surgery'}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    e.preventDefault();
+                                    navigate(s.id === 'breast-surgery' ? 'breast-surgery' : s.id === 'piles' ? 'piles-treatment' : 'laparoscopic-surgery');
+                                  }}
+                                  className="text-xs font-bold text-[#087F8C] hover:underline inline-flex items-center gap-1"
+                                >
+                                  <span>{lang === 'en' ? 'Service Guide' : 'বিস্তারিত গাইড'}</span>
+                                  <ArrowRight size={13} />
+                                </a>
+                              ) : (
+                                <span className="text-xs font-semibold text-[#64748B]">
+                                  {isSelected
+                                    ? lang === 'en' ? 'Selected' : 'নির্বাচিত'
+                                    : lang === 'en' ? 'Inspect' : 'বিস্তারিত'}
+                                </span>
+                              )}
                             </div>
                           </div>
                         );
                       })}
+                    </div>
+
+                    {/* Dedicated Specialty Guides Bar for Breast Surgery, Piles Treatment, and Laparoscopic Surgery */}
+                    <div className="bg-[#E7F5F6]/70 rounded-2xl border border-[#DCE7EA] p-5 sm:p-6 mb-14 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                      <div>
+                        <h2 className="text-base sm:text-lg font-bold text-[#172B35]">
+                          {lang === 'en' ? 'Detailed Treatment Guides in Dhaka' : 'বিস্তারিত সার্জিক্যাল চিকিৎসা গাইড'}
+                        </h2>
+                        <p className="text-xs sm:text-sm text-[#475569]">
+                          {lang === 'en'
+                            ? 'Read dedicated condition overviews, symptoms, FAQs, and preparation guides for our core surgical specialties.'
+                            : 'প্রধান সার্জিক্যাল সেবাসমূহের লক্ষণ, চিকিৎসা পদ্ধতি ও সাধারণ জিজ্ঞাসা সম্পর্কে বিস্তারিত জানুন।'}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2.5 shrink-0">
+                        <a
+                          href="/breast-surgery"
+                          onClick={(e) => { e.preventDefault(); navigate('breast-surgery'); }}
+                          className="bg-white border border-[#DCE7EA] hover:border-[#008C9E] text-[#087F8C] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors"
+                        >
+                          {lang === 'en' ? 'Breast Surgery' : 'ব্রেস্ট সার্জারি'}
+                        </a>
+                        <a
+                          href="/piles-treatment"
+                          onClick={(e) => { e.preventDefault(); navigate('piles-treatment'); }}
+                          className="bg-white border border-[#DCE7EA] hover:border-[#008C9E] text-[#087F8C] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors"
+                        >
+                          {lang === 'en' ? 'Piles Treatment' : 'পাইলস চিকিৎসা'}
+                        </a>
+                        <a
+                          href="/laparoscopic-surgery"
+                          onClick={(e) => { e.preventDefault(); navigate('laparoscopic-surgery'); }}
+                          className="bg-white border border-[#DCE7EA] hover:border-[#008C9E] text-[#087F8C] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors"
+                        >
+                          {lang === 'en' ? 'Laparoscopic Surgery' : 'ল্যাপারোস্কোপিক সার্জারি'}
+                        </a>
+                      </div>
                     </div>
 
                     {/* Specialist Surgical Consultation Feature Card (New Doctor Photo) */}
@@ -1958,7 +2273,9 @@ export default function App() {
                       <div className="lg:col-span-5 bg-[#E7F5F6] min-h-[280px]">
                         <img
                           src="https://lh3.googleusercontent.com/d/1PMbrVvC3LsVHQP-0LNVqqfDr7i9hzZLn"
-                          alt={t.doctorName}
+                          alt="Professor Dr. Sadia Armin Khan — Surgical Consultation at Dhanmondi Chamber, Dhaka"
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="w-full h-full max-h-[420px] object-cover object-top"
                         />
@@ -2000,18 +2317,41 @@ export default function App() {
             {view === 'blogs' && (
               <section className="py-14 md:py-20">
                 <div className="max-w-7xl mx-auto px-4 md:px-8">
-                  {activeBlog ? (
+                  {activeBlog ? (() => {
+                    const blogMeta = BLOG_EEAT_META[activeBlog.id];
+                    return (
                     <div className="max-w-3xl mx-auto">
-                      <button
-                        onClick={() => {
-                          setSelectedBlogId(null);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                      <nav aria-label="Breadcrumb" className="mb-5">
+                        <ol className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-[#64748B]">
+                          <li>
+                            <a href="/" onClick={(e) => { e.preventDefault(); navigate('home'); }} className="hover:text-[#008C9E] font-semibold">
+                              {lang === 'en' ? 'Home' : 'হোম'}
+                            </a>
+                          </li>
+                          <li aria-hidden="true"><ChevronRight size={14} /></li>
+                          <li>
+                            <a href="/blogs" onClick={(e) => { e.preventDefault(); navigate('blogs'); }} className="hover:text-[#008C9E] font-semibold">
+                              {t.nav.blogs}
+                            </a>
+                          </li>
+                          <li aria-hidden="true"><ChevronRight size={14} /></li>
+                          <li aria-current="page" className="text-[#087F8C] font-bold line-clamp-1">
+                            {lang === 'en' ? activeBlog.titleEn : activeBlog.titleBn}
+                          </li>
+                        </ol>
+                      </nav>
+
+                      <a
+                        href="/blogs"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate('blogs');
                         }}
                         className="inline-flex items-center gap-2 text-sm font-bold text-[#008C9E] hover:text-[#087F8C] mb-6 bg-white border border-[#DCE7EA] px-4 py-2 rounded-xl shadow-xs"
                       >
                         <ArrowLeft size={16} />
                         <span>{lang === 'en' ? 'Back to All Blogs' : 'সব ব্লগে ফিরে যান'}</span>
-                      </button>
+                      </a>
 
                       <article className="bg-white rounded-3xl border border-[#DCE7EA] shadow-sm p-6 sm:p-10">
                         <div className="flex flex-wrap items-center gap-2 mb-4">
@@ -2021,14 +2361,26 @@ export default function App() {
                           <span className="text-xs font-bold bg-[#E7F5F6] text-[#087F8C] px-3 py-1 rounded-lg">
                             {activeBlog.category}
                           </span>
-                          <span className="num-font text-xs text-[#64748B] bg-[#F8FAFC] border border-[#DCE7EA] px-3 py-1 rounded-lg">
-                            /{activeBlog.slug}
-                          </span>
                         </div>
 
-                        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#172B35] leading-snug mb-5">
+                        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#172B35] leading-snug mb-4">
                           {lang === 'en' ? activeBlog.titleEn : activeBlog.titleBn}
                         </h1>
+
+                        {/* Medical E-E-A-T Author, Reviewer & Dates Bar */}
+                        {blogMeta && (
+                          <div className="bg-[#F8FAFC] border border-[#DCE7EA] rounded-2xl p-4 mb-6 text-xs text-[#475569] space-y-1.5">
+                            <p className="font-semibold text-[#172B35]">
+                              <span className="text-[#087F8C]">{lang === 'en' ? 'Author & Medical Reviewer:' : 'লেখক ও মেডিকেল রিভিউয়ার:'}</span>{' '}
+                              {blogMeta.reviewedBy}
+                            </p>
+                            <p className="num-font">
+                              <span>{lang === 'en' ? 'Published:' : 'প্রকাশিত:'} <time dateTime={blogMeta.publishedDate}>{blogMeta.publishedDate}</time></span>
+                              <span className="mx-2" aria-hidden="true">·</span>
+                              <span>{lang === 'en' ? 'Medically Updated:' : 'সর্বশেষ আপডেট:'} <time dateTime={blogMeta.updatedDate}>{blogMeta.updatedDate}</time></span>
+                            </p>
+                          </div>
+                        )}
 
                         <p className="text-base sm:text-lg text-[#334155] leading-relaxed mb-7 pb-6 border-b border-[#DCE7EA]">
                           {lang === 'en' ? activeBlog.introEn : activeBlog.introBn}
@@ -2080,8 +2432,32 @@ export default function App() {
                           ))}
                         </div>
 
+                        {/* Reliable Clinical References */}
+                        {blogMeta && blogMeta.references.length > 0 && (
+                          <div className="mt-8 p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-[#DCE7EA] text-xs sm:text-sm">
+                            <h2 className="font-bold text-[#172B35] mb-2">
+                              {lang === 'en' ? 'Medical References & Patient Resources' : 'মেডিকেল রেফারেন্স ও তথ্যসূত্র'}
+                            </h2>
+                            <ul className="space-y-1.5 text-[#475569]">
+                              {blogMeta.references.map((ref, rIdx) => (
+                                <li key={rIdx}>
+                                  <a
+                                    href={ref.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[#008C9E] hover:underline font-medium inline-flex items-center gap-1"
+                                  >
+                                    <span>{ref.label} — {ref.org}</span>
+                                    <ExternalLink size={12} />
+                                  </a>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
                         {/* Medical Disclaimer */}
-                        <div className="mt-8 p-4 sm:p-5 rounded-2xl bg-[#E7F5F6] border border-[#DCE7EA] text-xs sm:text-sm text-[#172B35] leading-relaxed">
+                        <div className="mt-6 p-4 sm:p-5 rounded-2xl bg-[#E7F5F6] border border-[#DCE7EA] text-xs sm:text-sm text-[#172B35] leading-relaxed">
                           <strong className="text-[#087F8C]">Medical Disclaimer:</strong>{' '}
                           {lang === 'en'
                             ? 'These blogs are intended for general health awareness only. They are not a substitute for personal diagnosis or direct medical consultation.'
@@ -2089,25 +2465,45 @@ export default function App() {
                         </div>
 
                         <div className="mt-8 pt-6 border-t border-[#DCE7EA] flex flex-wrap items-center justify-between gap-3">
-                          <button
-                            onClick={() => setSelectedBlogId(null)}
+                          <a
+                            href="/blogs"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              navigate('blogs');
+                            }}
                             className="inline-flex items-center gap-2 border border-[#DCE7EA] hover:border-[#008C9E] text-[#172B35] px-5 py-3 rounded-xl font-bold text-sm"
                           >
                             <ArrowLeft size={16} />
                             <span>{lang === 'en' ? 'All Articles' : 'সব প্রবন্ধ'}</span>
-                          </button>
-                          <button
-                            onClick={() => navigate('contact', activeBlog.dept)}
+                          </a>
+                          <a
+                            href="/contact"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              navigate('contact', activeBlog.dept);
+                            }}
                             className="inline-flex items-center gap-2 bg-[#008C9E] hover:bg-[#087F8C] text-white px-6 py-3 rounded-xl font-bold text-sm"
                           >
                             <Calendar size={16} />
                             <span>{t.ctaAppointment}</span>
-                          </button>
+                          </a>
                         </div>
                       </article>
                     </div>
-                  ) : (
+                    );
+                  })() : (
                     <>
+                      <nav aria-label="Breadcrumb" className="mb-6">
+                        <ol className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-[#64748B]">
+                          <li>
+                            <a href="/" onClick={(e) => { e.preventDefault(); navigate('home'); }} className="hover:text-[#008C9E] font-semibold">
+                              {lang === 'en' ? 'Home' : 'হোম'}
+                            </a>
+                          </li>
+                          <li aria-hidden="true"><ChevronRight size={14} /></li>
+                          <li aria-current="page" className="text-[#087F8C] font-bold">{t.nav.blogs}</li>
+                        </ol>
+                      </nav>
                       <div className="text-center max-w-2xl mx-auto mb-10">
                         <h1 className="text-2xl md:text-4xl font-bold mb-3">{t.blogsTitle}</h1>
                         <p className="text-[#64748B] text-sm sm:text-base">
@@ -2196,16 +2592,17 @@ export default function App() {
                               </div>
 
                               <div className="pt-4 border-t border-[#DCE7EA]/70 flex items-center justify-between gap-2">
-                                <button
-                                  onClick={() => {
-                                    setSelectedBlogId(b.id);
-                                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                                <a
+                                  href={`/blogs/${b.slug}`}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    navigate('blogs', undefined, b.id);
                                   }}
                                   className="text-[#008C9E] font-bold text-sm inline-flex items-center gap-1 hover:underline"
                                 >
                                   <span>{lang === 'en' ? 'Read Full Article' : 'পুরো প্রবন্ধ পড়ুন'}</span>
                                   <ChevronRight size={16} />
-                                </button>
+                                </a>
                                 <span className="num-font text-[11px] text-[#64748B] truncate max-w-[130px]" title={b.slug}>
                                   /{b.slug}
                                 </span>
@@ -2390,9 +2787,42 @@ export default function App() {
               </section>
             )}
 
+            {(view === 'breast-surgery' || view === 'piles-treatment' || view === 'laparoscopic-surgery') && (
+              <ServiceDetailPage
+                serviceKey={view}
+                lang={lang}
+                iconSrc={
+                  view === 'breast-surgery'
+                    ? breastCareSvg
+                    : view === 'piles-treatment'
+                      ? pilesCareSvg
+                      : laparoscopicSurgerySvg
+                }
+                relatedBlogs={BLOG_ARTICLES.filter((b) =>
+                  view === 'breast-surgery'
+                    ? b.dept === 'Breast Surgery'
+                    : view === 'piles-treatment'
+                      ? b.dept === 'Piles & Colorectal Surgery'
+                      : b.dept === 'Laparoscopic Surgery'
+                )}
+                onNavigate={navigate}
+              />
+            )}
+
             {view === 'journals' && (
               <section className="py-14 md:py-20">
                 <div className="max-w-4xl mx-auto px-4 md:px-8">
+                  <nav aria-label="Breadcrumb" className="mb-6">
+                    <ol className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-[#64748B]">
+                      <li>
+                        <a href="/" onClick={(e) => { e.preventDefault(); navigate('home'); }} className="hover:text-[#008C9E] font-semibold">
+                          {lang === 'en' ? 'Home' : 'হোম'}
+                        </a>
+                      </li>
+                      <li aria-hidden="true"><ChevronRight size={14} /></li>
+                      <li aria-current="page" className="text-[#087F8C] font-bold">{t.nav.journals}</li>
+                    </ol>
+                  </nav>
                   <h1 className="text-2xl md:text-4xl font-bold text-center mb-3">{t.journalsTitle}</h1>
                   <p className="text-center text-[#64748B] text-sm sm:text-base mb-10">{t.journalsNotice}</p>
 
@@ -2462,15 +2892,26 @@ export default function App() {
             {view === 'gallery' && (
               <section className="py-14 md:py-20">
                 <div className="max-w-7xl mx-auto px-4 md:px-8">
+                  <nav aria-label="Breadcrumb" className="mb-6">
+                    <ol className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-[#64748B]">
+                      <li>
+                        <a href="/" onClick={(e) => { e.preventDefault(); navigate('home'); }} className="hover:text-[#008C9E] font-semibold">
+                          {lang === 'en' ? 'Home' : 'হোম'}
+                        </a>
+                      </li>
+                      <li aria-hidden="true"><ChevronRight size={14} /></li>
+                      <li aria-current="page" className="text-[#087F8C] font-bold">{t.nav.gallery}</li>
+                    </ol>
+                  </nav>
                   <h1 className="text-2xl md:text-4xl font-bold text-center mb-10">{t.galleryTitle}</h1>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {[
-                      { src: 'https://lh3.googleusercontent.com/d/1xAxp0z7c53MA6c2J6f4dGWEizdVMY9aw', en: 'Professor Dr. Sadia Armin Khan', bn: 'অধ্যাপক ডা. সাদিয়া আরমিন খান' },
-                      { src: 'https://lh3.googleusercontent.com/d/1ExuvmSm1cIlSFUuwk87VfLIrRdprte78', en: 'Clinical & Academic Presence', bn: 'ক্লিনিক্যাল ও একাডেমিক কার্যক্রম' },
-                      { src: 'https://lh3.googleusercontent.com/d/1fLMl87gmJEaJC8QQ3Bdb5KAeVaeMWz5M', en: 'Professional Portrait', bn: 'প্রফেশনাল পোর্ট্রেট' },
-                      { src: 'https://lh3.googleusercontent.com/d/1PMbrVvC3LsVHQP-0LNVqqfDr7i9hzZLn', en: 'Surgical Consultation & Chamber', bn: 'সার্জিক্যাল পরামর্শ ও চেম্বার' },
-                      { src: 'https://lh3.googleusercontent.com/d/1AGm-Jsp6H5x6wZi7N0GD8uBI8Et0yh1S', en: 'Academic Mentoring with Medical Students', bn: 'মেডিকেল শিক্ষার্থীদের সাথে একাডেমিক কার্যক্রম' },
-                      { src: 'https://lh3.googleusercontent.com/d/1ewQikdPzsIobb7ximHhh4GjgLpCWiSQe', en: 'Clinical Teaching & Student Session', bn: 'মেডিকেল শিক্ষার্থীদের সাথে ক্লিনিক্যাল টিচিং' }
+                      { src: 'https://lh3.googleusercontent.com/d/1xAxp0z7c53MA6c2J6f4dGWEizdVMY9aw', en: 'Professor Dr. Sadia Armin Khan — Senior Female Surgeon in Dhaka', bn: 'অধ্যাপক ডা. সাদিয়া আরমিন খান' },
+                      { src: 'https://lh3.googleusercontent.com/d/1ExuvmSm1cIlSFUuwk87VfLIrRdprte78', en: 'Clinical & Academic Presence at Department of Surgery, Dhaka', bn: 'ক্লিনিক্যাল ও একাডেমিক কার্যক্রম' },
+                      { src: 'https://lh3.googleusercontent.com/d/1fLMl87gmJEaJC8QQ3Bdb5KAeVaeMWz5M', en: 'Professional Portrait — Prof. Dr. Sadia Armin Khan', bn: 'প্রফেশনাল পোর্ট্রেট' },
+                      { src: 'https://lh3.googleusercontent.com/d/1PMbrVvC3LsVHQP-0LNVqqfDr7i9hzZLn', en: 'Surgical Consultation & Chamber at Popular Diagnostic Centre, Dhanmondi', bn: 'সার্জিক্যাল পরামর্শ ও চেম্বার' },
+                      { src: 'https://lh3.googleusercontent.com/d/1AGm-Jsp6H5x6wZi7N0GD8uBI8Et0yh1S', en: 'Academic Mentoring with Medical Students in Dhaka, Bangladesh', bn: 'মেডিকেল শিক্ষার্থীদের সাথে একাডেমিক কার্যক্রম' },
+                      { src: 'https://lh3.googleusercontent.com/d/1ewQikdPzsIobb7ximHhh4GjgLpCWiSQe', en: 'Clinical Teaching & Student Session — Department of Surgery', bn: 'মেডিকেল শিক্ষার্থীদের সাথে ক্লিনিক্যাল টিচিং' }
                     ].map((g, i) => (
                       <button
                         key={i}
@@ -2478,9 +2919,16 @@ export default function App() {
                         className="text-left bg-white p-4 rounded-2xl border border-[#DCE7EA] shadow-xs hover:shadow-xl transition-all group overflow-hidden"
                       >
                         <div className="overflow-hidden rounded-xl mb-3 bg-[#E7F5F6]">
-                          <img src={g.src} alt={g.en} referrerPolicy="no-referrer" className="w-full h-80 object-cover object-top group-hover:scale-105 transition-transform duration-500" />
+                          <img
+                            src={g.src}
+                            alt={g.en}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-80 object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                          />
                         </div>
-                        <h3 className="font-bold text-center text-sm sm:text-base">{lang === 'en' ? g.en : g.bn}</h3>
+                        <h2 className="font-bold text-center text-sm sm:text-base">{lang === 'en' ? g.en : g.bn}</h2>
                       </button>
                     ))}
                   </div>
@@ -2490,6 +2938,19 @@ export default function App() {
 
             {view === 'contact' && (
               <section className="py-14 md:py-20">
+                <div className="max-w-7xl mx-auto px-4 md:px-8 mb-6">
+                  <nav aria-label="Breadcrumb">
+                    <ol className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-[#64748B]">
+                      <li>
+                        <a href="/" onClick={(e) => { e.preventDefault(); navigate('home'); }} className="hover:text-[#008C9E] font-semibold">
+                          {lang === 'en' ? 'Home' : 'হোম'}
+                        </a>
+                      </li>
+                      <li aria-hidden="true"><ChevronRight size={14} /></li>
+                      <li aria-current="page" className="text-[#087F8C] font-bold">{t.nav.contact}</li>
+                    </ol>
+                  </nav>
+                </div>
                 <div className="max-w-7xl mx-auto px-4 md:px-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
                   <div className="bg-[#087F8C] text-white p-7 md:p-10 rounded-3xl shadow-xl flex flex-col justify-start space-y-6">
                     <span className="inline-block bg-white/15 px-3.5 py-1 rounded-full text-xs font-bold w-fit">{t.contactSub}</span>
@@ -2592,6 +3053,82 @@ export default function App() {
                 </div>
               </section>
             )}
+            {view === 'privacy-policy' && (
+              <section className="py-14 md:py-20">
+                <div className="max-w-3xl mx-auto px-4 md:px-8">
+                  <nav aria-label="Breadcrumb" className="mb-6">
+                    <ol className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-[#64748B]">
+                      <li>
+                        <a href="/" onClick={(e) => { e.preventDefault(); navigate('home'); }} className="hover:text-[#008C9E] font-semibold">
+                          {lang === 'en' ? 'Home' : 'হোম'}
+                        </a>
+                      </li>
+                      <li aria-hidden="true"><ChevronRight size={14} /></li>
+                      <li aria-current="page" className="text-[#087F8C] font-bold">
+                        {lang === 'en' ? 'Privacy Policy' : 'গোপনীয়তা নীতি'}
+                      </li>
+                    </ol>
+                  </nav>
+                  <h1 className="text-2xl md:text-4xl font-bold text-[#172B35] mb-6">
+                    {lang === 'en' ? 'Privacy Policy & Medical Disclaimer' : 'গোপনীয়তা নীতি ও চিকিৎসা সতর্কতা'}
+                  </h1>
+                  <div className="bg-white rounded-3xl border border-[#DCE7EA] p-6 sm:p-10 space-y-6">
+                    <div>
+                      <h2 className="text-lg sm:text-xl font-bold text-[#087F8C] mb-2">
+                        {lang === 'en' ? 'Information Collection & Patient Confidentiality' : 'তথ্য সংগ্রহ ও গোপনীয়তা'}
+                      </h2>
+                      <p className="text-sm sm:text-base text-[#475569] leading-relaxed">
+                        {lang === 'en'
+                          ? 'Information submitted through our appointment request form (such as your name, mobile number, and preferred consultation schedule) is used solely to coordinate your chamber appointment with Professor Dr. Sadia Armin Khan’s team. We do not sell, rent, or share personal details with unrelated third parties.'
+                          : 'অ্যাপয়েন্টমেন্ট অনুরোধ ফর্মের মাধ্যমে সংগৃহীত আপনার নাম, মোবাইল নম্বর এবং অন্যান্য তথ্য শুধুমাত্র আপনার সাথে যোগাযোগ এবং অ্যাপয়েন্টমেন্ট সমন্বয়ের জন্য ব্যবহৃত হয়। আমরা আপনার ব্যক্তিগত তথ্য কোনো তৃতীয় পক্ষের সাথে শেয়ার করি না।'}
+                      </p>
+                    </div>
+                    <div>
+                      <h2 className="text-lg sm:text-xl font-bold text-[#087F8C] mb-2">
+                        {lang === 'en' ? 'Medical Information Disclaimer' : 'চিকিৎসা সংক্রান্ত সতর্কতা'}
+                      </h2>
+                      <p className="text-sm sm:text-base text-[#475569] leading-relaxed">
+                        {lang === 'en'
+                          ? 'All articles, service overviews, and surgical explanations published on profdrsadia.com are intended for general patient education only and do not substitute for in-person clinical evaluation, medical diagnosis, or emergency hospital care.'
+                          : 'এই ওয়েবসাইটে প্রকাশিত সকল স্বাস্থ্য বিষয়ক তথ্য শুধুমাত্র সাধারণ সচেতনতার উদ্দেশ্যে প্রদান করা হয়েছে। এটি কোনোভাবেই সরাসরি চিকিৎসকের পরামর্শ বা জরুরি চিকিৎসা সেবার বিকল্প নয়।'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {view === 'not-found' && (
+              <section className="py-20">
+                <div className="max-w-xl mx-auto px-4 text-center bg-white rounded-3xl border border-[#DCE7EA] p-10 shadow-xs">
+                  <p className="num-font text-sm font-extrabold text-[#008C9E] mb-2">404</p>
+                  <h1 className="text-2xl sm:text-3xl font-bold text-[#172B35] mb-3">
+                    {lang === 'en' ? 'Page Not Found' : 'পৃষ্ঠাটি খুঁজে পাওয়া যায়নি'}
+                  </h1>
+                  <p className="text-sm text-[#64748B] mb-6">
+                    {lang === 'en'
+                      ? 'The requested URL does not exist. Please return to the homepage or explore our surgical services.'
+                      : 'অনুরোধকৃত পৃষ্ঠাটি পাওয়া যায়নি। অনুগ্রহ করে হোম পেজে ফিরে যান।'}
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-3">
+                    <a
+                      href="/"
+                      onClick={(e) => { e.preventDefault(); navigate('home'); }}
+                      className="bg-[#008C9E] hover:bg-[#087F8C] text-white px-6 py-3 rounded-xl font-bold text-sm"
+                    >
+                      {lang === 'en' ? 'Go to Homepage' : 'হোমে ফিরে যান'}
+                    </a>
+                    <a
+                      href="/services"
+                      onClick={(e) => { e.preventDefault(); navigate('services'); }}
+                      className="border border-[#DCE7EA] hover:border-[#008C9E] text-[#172B35] px-6 py-3 rounded-xl font-bold text-sm"
+                    >
+                      {t.ctaServices}
+                    </a>
+                  </div>
+                </div>
+              </section>
+            )}
           </motion.div>
         </AnimatePresence>
       </main>
@@ -2623,9 +3160,18 @@ export default function App() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 mb-10">
             <div>
               <div className="flex items-center gap-3 mb-3">
-                <img src="https://lh3.googleusercontent.com/d/1xAxp0z7c53MA6c2J6f4dGWEizdVMY9aw" alt={t.doctorName} referrerPolicy="no-referrer" className="w-12 h-12 rounded-full object-cover bg-white border-2 border-white/30" />
+                <img
+                  src="https://lh3.googleusercontent.com/d/1xAxp0z7c53MA6c2J6f4dGWEizdVMY9aw"
+                  alt="Professor Dr. Sadia Armin Khan — Surgeon in Dhaka"
+                  loading="lazy"
+                  decoding="async"
+                  width={48}
+                  height={48}
+                  referrerPolicy="no-referrer"
+                  className="w-12 h-12 rounded-full object-cover bg-white border-2 border-white/30"
+                />
                 <div>
-                  <h3 className="font-bold text-white text-base">{t.doctorName}</h3>
+                  <p className="font-bold text-white text-base">{t.doctorName}</p>
                   <p className="text-xs opacity-90">{t.designation}</p>
                 </div>
               </div>
@@ -2634,32 +3180,60 @@ export default function App() {
             </div>
 
             <div>
-              <h4 className="font-bold text-white mb-4">{lang === 'en' ? 'Quick Links' : 'দ্রুত লিংক'}</h4>
+              <p className="font-bold text-white mb-4">{lang === 'en' ? 'Quick Links' : 'দ্রুত লিংক'}</p>
               <ul className="space-y-2 text-sm">
                 {(['home', 'about', 'services', 'blogs', 'journals', 'gallery', 'contact'] as const).map((p) => (
                   <li key={p}>
-                    <button onClick={() => navigate(p)} className="hover:text-white hover:underline">{t.nav[p]}</button>
+                    <a
+                      href={p === 'home' ? '/' : `/${p}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(p);
+                      }}
+                      className="hover:text-white hover:underline"
+                    >
+                      {t.nav[p]}
+                    </a>
                   </li>
                 ))}
               </ul>
             </div>
 
             <div>
-              <h4 className="font-bold text-white mb-4">{t.nav.services}</h4>
+              <p className="font-bold text-white mb-4">{t.nav.services}</p>
               <ul className="space-y-2 text-sm">
-                {ALL_SERVICES.slice(0, 5).map((s) => (
-                  <li key={s.id}>
-                    <button onClick={() => navigate('services')} className="hover:text-white hover:underline">{lang === 'en' ? s.en : s.bn}</button>
-                  </li>
-                ))}
+                <li>
+                  <a href="/breast-surgery" onClick={(e) => { e.preventDefault(); navigate('breast-surgery'); }} className="hover:text-white hover:underline">
+                    {lang === 'en' ? 'Breast Surgery in Dhaka' : 'ব্রেস্ট সার্জারি'}
+                  </a>
+                </li>
+                <li>
+                  <a href="/piles-treatment" onClick={(e) => { e.preventDefault(); navigate('piles-treatment'); }} className="hover:text-white hover:underline">
+                    {lang === 'en' ? 'Piles Treatment in Dhaka' : 'পাইলস চিকিৎসা'}
+                  </a>
+                </li>
+                <li>
+                  <a href="/laparoscopic-surgery" onClick={(e) => { e.preventDefault(); navigate('laparoscopic-surgery'); }} className="hover:text-white hover:underline">
+                    {lang === 'en' ? 'Laparoscopic Surgery in Dhaka' : 'ল্যাপারোস্কোপিক সার্জারি'}
+                  </a>
+                </li>
+                <li>
+                  <a href="/services" onClick={(e) => { e.preventDefault(); navigate('services'); }} className="hover:text-white hover:underline">
+                    {lang === 'en' ? 'All Surgical Services' : 'সকল সার্জিক্যাল সেবা'}
+                  </a>
+                </li>
               </ul>
             </div>
 
             <div>
-              <h4 className="font-bold text-white mb-4">{t.nav.contact}</h4>
+              <p className="font-bold text-white mb-4">{t.nav.contact}</p>
               <ul className="space-y-2 text-sm">
                 <li><strong>{t.chamberName}</strong><br /><span className="num-font">{t.chamberAddr}</span></li>
-                <li className="num-font font-bold text-white">{t.phone}</li>
+                <li>
+                  <a href="tel:+8801779224452" className="num-font font-bold text-white hover:underline">
+                    {t.phone}
+                  </a>
+                </li>
                 <li className="num-font text-xs opacity-90">
                   {t.visitingTime.split('|').map((part, idx) => (
                     <span key={idx} className="block">{part.trim()}</span>
@@ -2671,7 +3245,19 @@ export default function App() {
 
           <div className="border-t border-white/20 pt-6 flex flex-col md:flex-row justify-between items-center gap-4 text-xs opacity-90">
             <p>{t.disclaimer}</p>
-            <span className="num-font">&copy; {new Date().getFullYear()} Professor Dr. Sadia Armin Khan. {t.rights}</span>
+            <div className="flex flex-wrap items-center gap-4 shrink-0">
+              <a
+                href="/privacy-policy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('privacy-policy');
+                }}
+                className="hover:text-white underline"
+              >
+                {lang === 'en' ? 'Privacy Policy' : 'গোপনীয়তা নীতি'}
+              </a>
+              <span className="num-font">&copy; {new Date().getFullYear()} Professor Dr. Sadia Armin Khan. {t.rights}</span>
+            </div>
           </div>
           <div className="mt-4 pt-4 border-t border-white/10 text-center text-xs text-[#E7F5F6]/80">
             Presented by <span className="font-semibold text-white">Hashtore</span>
